@@ -8,6 +8,7 @@ function App() {
           <img src={`${import.meta.env.BASE_URL}capgemini-white.svg`} alt="Capgemini" />
         </a>
         <div className="topbar-right">
+          <span className="creator-credit">Created by Rick Saha</span>
           <div className="topbar-context">
             <span className="topbar-context-mark" />
             Learning &amp; Development
@@ -39,8 +40,9 @@ function App() {
                 <dd>Rafa</dd>
               </div>
               <div className="spoc-item">
-                <dt>EM SPOC</dt>
+                <dt>EM SPOCs</dt>
                 <dd>Alberto Huerta</dd>
+                <dd>Jatin Shah</dd>
               </div>
               <div className="spoc-item">
                 <dt>Agile SPOC</dt>

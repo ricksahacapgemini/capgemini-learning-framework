@@ -50,6 +50,12 @@ button { cursor: pointer; }
   align-items: flex-end;
   gap: 12px;
 }
+.creator-credit {
+  align-self: flex-end;
+  color: #a9bfce;
+  font-size: 10px;
+  font-weight: 600;
+}
 .topbar-context {
   display: flex;
   align-items: center;
