@@ -39,6 +39,10 @@ function App() {
                 <dd>Rafa</dd>
               </div>
               <div className="spoc-item">
+                <dt>EM SPOC</dt>
+                <dd>Alberto Huerta</dd>
+              </div>
+              <div className="spoc-item">
                 <dt>Agile SPOC</dt>
                 <dd>To be Decided</dd>
               </div>
