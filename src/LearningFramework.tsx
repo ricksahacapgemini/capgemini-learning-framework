@@ -339,13 +339,11 @@ function LearningFramework() {
   const [notice, setNotice] = useState('')
   const [storageError, setStorageError] = useState(initialStorage.error)
   const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null)
-  const [backupNotice, setBackupNotice] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
   const [sharedCounts, setSharedCounts] = useState<SharedCountsSnapshot | null>(emptySharedCountsSnapshot())
   const [sharedCountsUpdatedAt, setSharedCountsUpdatedAt] = useState<string | null>(null)
   const [sharedCountsLoadState, setSharedCountsLoadState] = useState<SharedCountsLoadState>('loading')
   const [sharedCountsLoadError, setSharedCountsLoadError] = useState('')
-  const backupFileInput = useRef<HTMLInputElement>(null)
   const spreadsheetFileInput = useRef<HTMLInputElement>(null)
   const [spreadsheetFileName, setSpreadsheetFileName] = useState('')
   const [spreadsheetSheets, setSpreadsheetSheets] = useState<SpreadsheetWorksheet[]>([])
@@ -467,53 +465,6 @@ function LearningFramework() {
         : sharedCounts
           ? `Could not refresh shared counts; showing the last published values${sharedCountsUpdatedAt ? ` from ${new Date(sharedCountsUpdatedAt).toLocaleString()}` : ''}.`
           : `Shared counts are unavailable; showing this browser’s local data. ${sharedCountsLoadError}`
-
-  const downloadBackup = () => {
-    const backup = {
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      records,
-      manualCounts,
-    }
-    const backupUrl = URL.createObjectURL(new Blob(
-      [JSON.stringify(backup, null, 2)],
-      { type: 'application/json' },
-    ))
-    const link = document.createElement('a')
-    link.href = backupUrl
-    link.download = `capgemini-learning-framework-${new Date().toISOString().slice(0, 10)}.json`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(backupUrl), 1000)
-    setBackupNotice('Backup downloaded. Keep it somewhere safe, such as OneDrive.')
-  }
-
-  const restoreBackup = async (event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.currentTarget
-    const file = input.files?.[0]
-    if (!file) return
-
-    try {
-      if (!window.confirm('Restoring this backup replaces all counts and individual records in this browser. Continue?')) return
-
-      const parsed: unknown = JSON.parse(await file.text())
-      const restoredData = parseLearningData(parsed)
-      if (!restoredData) throw new Error('The selected file is not a valid framework backup.')
-
-      setData(restoredData)
-      setStorageReady(true)
-      setStorageError('')
-      setBackupNotice('Backup restored. The data is saved in this browser.')
-    } catch (error) {
-      setBackupNotice('')
-      setStorageError(error instanceof Error
-        ? `Backup could not be restored: ${error.message}`
-        : 'Backup could not be restored.')
-    } finally {
-      input.value = ''
-    }
-  }
 
   const loadSpreadsheet = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget
@@ -709,7 +660,7 @@ function LearningFramework() {
           </div>
           <div className="storage-tools">
             <span className="shared-count-status" role="status">{sharedCountsStatus}</span>
-            <a className="backup-button shared-count-edit-link" href={sharedCountsEditorUrl} target="_blank" rel="noreferrer">
+            <a className="storage-tool-link shared-count-edit-link" href={sharedCountsEditorUrl} target="_blank" rel="noreferrer">
               Edit shared counts in GitHub
             </a>
             <span className={`storage-retention ${persistentStorage ? 'storage-retention-enabled' : 'storage-retention-warning'}`} role="status">
@@ -719,19 +670,6 @@ function LearningFramework() {
                   ? 'Browser storage protection enabled'
                   : 'Browser may clear stored data'}
             </span>
-            <div className="backup-actions">
-              <button type="button" className="backup-button" onClick={downloadBackup}>Download backup</button>
-              <button type="button" className="backup-button" onClick={() => backupFileInput.current?.click()}>Restore backup</button>
-              <input
-                ref={backupFileInput}
-                className="backup-file-input"
-                type="file"
-                accept="application/json,.json"
-                aria-label="Select a framework backup file"
-                onChange={restoreBackup}
-              />
-            </div>
-            {backupNotice && <span className="backup-status" role="status">{backupNotice}</span>}
           </div>
         </div>
 
@@ -838,7 +776,7 @@ function LearningFramework() {
                 <button className="show-all-button" type="button" onClick={() => spreadsheetFileInput.current?.click()}>Import Excel</button>
                 <input
                   ref={spreadsheetFileInput}
-                  className="backup-file-input"
+                  className="hidden-file-input"
                   type="file"
                   accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   aria-label="Select an Excel workbook"

@@ -33,6 +33,5 @@ npm run preview
 - Select a learning-area card to filter individual records.
 - In **Individual records**, choose **Import Excel** to add people from an `.xlsx` workbook. The first worksheet row must contain headers; map the employee and level columns, then map a learning-area column or choose a default area for all rows. A certification column is optional. Valid rows are appended, existing records are kept, and duplicate records are skipped. Imported names and individual records remain in the current browser and are not shared.
 - Individual records and fallback local data are saved in the current browser's local storage. The app requests persistent browser storage where supported, but browser data can still be cleared and is not synced to an account or other devices.
-- Use **Download backup** to save a JSON copy of this browser's local data somewhere safe, such as OneDrive. Use **Restore backup** to load it again; restoring replaces the data in the current browser.
 
-Existing browser data is not automatically copied into the shared repository. An authorized editor must enter an approved aggregate dataset there. The repository currently contains an unpublished template.
+Existing browser data is not automatically copied into the shared repository. Authorized GitHub editors maintain the published aggregate counts there; individual records remain local.

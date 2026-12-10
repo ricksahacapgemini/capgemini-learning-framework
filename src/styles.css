@@ -215,8 +215,7 @@ h1 {
 .storage-retention-enabled { color: #246746; }
 .storage-retention-warning { color: #8a641c; }
 
-.backup-actions { display: flex; gap: 7px; }
-.backup-button {
+.storage-tool-link {
   min-height: 31px;
   padding: 0 10px;
   color: var(--capgemini-blue);
@@ -227,10 +226,9 @@ h1 {
   font-weight: 650;
 }
 
-.backup-button:hover { background: #eff8fc; border-color: var(--capgemini-blue); }
+.storage-tool-link:hover { background: #eff8fc; border-color: var(--capgemini-blue); }
 .shared-count-edit-link, .shared-count-edit-button { text-decoration: none; }
-.backup-file-input { display: none; }
-.backup-status { color: #246746; font-size: 10px; text-align: right; }
+.hidden-file-input { display: none; }
 
 .category-grid {
   display: grid;
@@ -527,8 +525,7 @@ h1 {
   .local-data-note { text-align: left; }
   .shared-count-status { text-align: left; }
   .storage-tools { align-items: flex-start; }
-  .backup-actions { width: 100%; }
-  .backup-button { flex: 1; padding: 0 7px; }
+  .storage-tool-link { padding: 0 7px; }
   .category-card { min-height: 132px; padding: 15px; }
   .category-card-top { font-size: 9px; }
   .record-panel { padding: 19px; }
