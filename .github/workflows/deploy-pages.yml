@@ -1,4 +1,4 @@
-name: Deploy LinguaFlow to GitHub Pages
+name: Deploy Capgemini Learning Framework to GitHub Pages
 
 on:
   push:

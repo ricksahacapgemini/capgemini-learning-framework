@@ -1,6 +1,10 @@
-# LinguaFlow
+# Capgemini Learning Framework
 
-A lightweight English-to-Spanish runtime translator built with React, TypeScript, and Vite.
+A responsive dashboard for tracking Level 0 through Level 5 certification counts across Architect, Business Analysis, Industry, Cloud, AI, Claude, Ocean, Agile, and Engagement Management.
+
+## Live framework
+
+Open the [Capgemini Learning Framework](https://ricksahacapgemini.github.io/capgemini-learning-framework/) from anywhere. Counts are stored in the browser and do not sync across devices.
 
 ## Run locally
 
@@ -18,18 +22,12 @@ npm run build
 npm run preview
 ```
 
-## Included
+## Certification tracking
 
-- Live translation as English is typed
-- Common phrase matching plus word-level fallback translation
-- Copy, clear, swap, and Spanish speech playback controls
-- Responsive layout for desktop and mobile
-- No API key or backend required
-
-## Visitor count
-
-The header shows a local visit count by default. It is stored only in the current browser and does not represent all visitors. For a shared count, configure an HTTPS service that accepts `POST /visit` and returns `{ "count": number }`, then set `VITE_VISITOR_STATS_URL` before building:
-
-```bash
-VITE_VISITOR_STATS_URL=https://your-visitor-service.example npm run build
-```
+- Set the latest count directly by learning area and level without entering personal details; saving replaces the previous manual count.
+- Optionally record individual certifications by person, certification name, and level.
+- Review all six level counts and the category total on each dashboard card.
+- A saved manual count is authoritative for that level; otherwise the dashboard counts individual records.
+- Category and overall totals sum Levels 0–5; unassigned legacy counts are shown separately.
+- Select a learning-area card to filter individual records.
+- Counts are saved in the current browser's local storage. They are not synced to an account or shared with other users.

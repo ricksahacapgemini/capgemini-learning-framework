@@ -1,0 +1,375 @@
+import { FormEvent, useEffect, useMemo, useState } from 'react'
+
+const categories = [
+  'Architect',
+  'BA',
+  'Industry',
+  'Cloud',
+  'AI',
+  'Claude',
+  'Ocean',
+  'Agile',
+  'EM',
+] as const
+
+const levels = ['Level 0', 'Level 1', 'Level 2', 'Level 3', 'Level 4', 'Level 5'] as const
+
+type Category = typeof categories[number]
+type Level = typeof levels[number]
+type CountLevel = Level | 'Unassigned'
+type Certification = {
+  id: string
+  employee: string
+  name: string
+  category: Category
+  level: Level | null
+}
+type ManualCounts = Partial<Record<Category, Partial<Record<CountLevel, number>>>>
+type LearningData = {
+  records: Certification[]
+  manualCounts: ManualCounts
+}
+
+const storageKey = 'linguaflow-learning-certifications'
+
+function isCategory(value: unknown): value is Category {
+  return typeof value === 'string' && categories.some((category) => category === value)
+}
+
+function isLevel(value: unknown): value is Level {
+  return typeof value === 'string' && levels.some((level) => level === value)
+}
+
+function parseCertification(value: unknown): Certification | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const record = value as Record<string, unknown>
+  if (typeof record.id !== 'string'
+    || typeof record.employee !== 'string'
+    || typeof record.name !== 'string'
+    || !isCategory(record.category)
+    || (record.level !== undefined && record.level !== null && !isLevel(record.level))) {
+    return undefined
+  }
+
+  return {
+    id: record.id,
+    employee: record.employee,
+    name: record.name,
+    category: record.category,
+    level: isLevel(record.level) ? record.level : null,
+  }
+}
+
+function parseCertifications(value: unknown): Certification[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const records: Certification[] = []
+  for (const item of value) {
+    const record = parseCertification(item)
+    if (!record) return undefined
+    records.push(record)
+  }
+  return records
+}
+
+function parseManualCounts(value: unknown): ManualCounts | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+
+  const result: ManualCounts = {}
+  for (const [categoryName, valueForCategory] of Object.entries(value)) {
+    if (!isCategory(categoryName)) return undefined
+
+    if (typeof valueForCategory === 'number') {
+      if (!Number.isSafeInteger(valueForCategory) || valueForCategory < 0) return undefined
+      result[categoryName] = { Unassigned: valueForCategory }
+      continue
+    }
+
+    if (!valueForCategory || typeof valueForCategory !== 'object' || Array.isArray(valueForCategory)) return undefined
+    const levelCounts: Partial<Record<CountLevel, number>> = {}
+    for (const [levelName, count] of Object.entries(valueForCategory)) {
+      if ((levelName !== 'Unassigned' && !isLevel(levelName))
+        || typeof count !== 'number'
+        || !Number.isSafeInteger(count)
+        || count < 0) {
+        return undefined
+      }
+      levelCounts[levelName as CountLevel] = count
+    }
+    result[categoryName] = levelCounts
+  }
+  return result
+}
+
+function readLearningData(): LearningData {
+  const saved = window.localStorage.getItem(storageKey)
+  if (!saved) return { records: [], manualCounts: {} }
+
+  const parsed: unknown = JSON.parse(saved)
+  const legacyRecords = parseCertifications(parsed)
+  if (legacyRecords) return { records: legacyRecords, manualCounts: {} }
+
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const data = parsed as Record<string, unknown>
+    const records = parseCertifications(data.records)
+    const manualCounts = parseManualCounts(data.manualCounts)
+    if (records && manualCounts) return { records, manualCounts }
+  }
+  throw new Error('Saved certification data has an unexpected format.')
+}
+
+function LearningFramework() {
+  const [initialStorage] = useState(() => {
+    try {
+      return { data: readLearningData(), error: '' }
+    } catch (error) {
+      return {
+        data: { records: [], manualCounts: {} },
+        error: error instanceof Error ? error.message : 'Saved certification data could not be loaded.',
+      }
+    }
+  })
+  const [data, setData] = useState<LearningData>(initialStorage.data)
+  const [employee, setEmployee] = useState('')
+  const [certificationName, setCertificationName] = useState('')
+  const [category, setCategory] = useState<Category>('Architect')
+  const [level, setLevel] = useState<Level>('Level 0')
+  const [entryMode, setEntryMode] = useState<'count' | 'record'>('count')
+  const [countInput, setCountInput] = useState('')
+  const [notice, setNotice] = useState('')
+  const [storageError, setStorageError] = useState(initialStorage.error)
+  const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
+  const { records, manualCounts } = data
+
+  useEffect(() => {
+    if (initialStorage.error) return
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(data))
+    } catch {
+      setStorageError('Certification data could not be saved in this browser.')
+    }
+  }, [data, initialStorage.error])
+
+  const counts = useMemo(() => categories.map((item) => {
+    const unassigned = (manualCounts[item]?.Unassigned ?? 0)
+      + records.filter((record) => record.category === item && record.level === null).length
+    const levelCounts = levels.map((currentLevel) => {
+      const recordCount = records.filter((record) => record.category === item && record.level === currentLevel).length
+      return {
+        level: currentLevel,
+        count: manualCounts[item]?.[currentLevel] ?? recordCount,
+      }
+    })
+    return {
+      category: item,
+      unassigned,
+      levelCounts,
+      count: levelCounts.reduce((total, entry) => total + entry.count, 0),
+    }
+  }), [manualCounts, records])
+  const totalCount = counts.reduce((total, item) => total + item.count, 0)
+
+  const visibleRecords = useMemo(() => records.filter((record) => (
+    selectedCategory === 'All' || record.category === selectedCategory
+  )), [records, selectedCategory])
+
+  const setLevelCount = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const latestCount = Number(countInput)
+    if (!countInput.trim() || !Number.isSafeInteger(latestCount) || latestCount < 0) {
+      setNotice('Enter a whole number greater than or equal to zero.')
+      return
+    }
+
+    setData((current) => ({
+      ...current,
+      manualCounts: {
+        ...current.manualCounts,
+        [category]: {
+          ...current.manualCounts[category],
+          [level]: latestCount,
+        },
+      },
+    }))
+    setCountInput('')
+    setNotice(`${category}, ${level} count updated to ${latestCount.toLocaleString()}.`)
+  }
+
+  const addCertification = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const employeeName = employee.trim()
+    const credentialName = certificationName.trim()
+    if (!employeeName || !credentialName) {
+      setNotice('Enter both a person and certification name.')
+      return
+    }
+
+    const duplicate = records.some((record) => (
+      record.category === category
+      && record.level === level
+      && record.employee.toLocaleLowerCase() === employeeName.toLocaleLowerCase()
+      && record.name.toLocaleLowerCase() === credentialName.toLocaleLowerCase()
+    ))
+    if (duplicate) {
+      setNotice('That certification is already recorded for this person, category, and level.')
+      return
+    }
+
+    setData((current) => ({
+      ...current,
+      records: [{
+        id: crypto.randomUUID(),
+        employee: employeeName,
+        name: credentialName,
+        category,
+        level,
+      }, ...current.records],
+    }))
+    setEmployee('')
+    setCertificationName('')
+    setNotice('Certification added.')
+  }
+
+  const removeCertification = (id: string) => {
+    setData((current) => ({
+      ...current,
+      records: current.records.filter((record) => record.id !== id),
+    }))
+    setNotice('Certification removed.')
+  }
+
+  return (
+    <>
+      <section className="learning-hero">
+        <div>
+          <p className="eyebrow">Capability development</p>
+          <h1>Learning framework</h1>
+          <p className="hero-description">Track certification counts by learning area and by Level 0 through Level 5 across Architect, Business Analysis, Industry, Cloud, AI, Claude, Ocean, Agile, and Engagement Management.</p>
+        </div>
+        <div className="learning-total" aria-live="polite">
+          <span className="learning-total-number">{totalCount.toLocaleString()}</span>
+          <span className="learning-total-label">Level 0–5 total</span>
+        </div>
+      </section>
+
+      <section className="learning-content" aria-label="Certification dashboard">
+        <div className="learning-section-heading">
+          <div>
+            <p className="eyebrow">Overview</p>
+            <h2>Certification counts by level</h2>
+          </div>
+          <span className="local-data-note">Stored in this browser · no shared sync</span>
+        </div>
+
+        <div className="category-grid">
+          {counts.map(({ category: item, count, levelCounts, unassigned }) => (
+            <button
+              className={`category-card ${selectedCategory === item ? 'selected' : ''}`}
+              key={item}
+              onClick={() => setSelectedCategory(selectedCategory === item ? 'All' : item)}
+              aria-pressed={selectedCategory === item}
+            >
+              <span className="category-card-top">
+                <span>{item === 'BA' ? 'Business Analysis' : item === 'EM' ? 'Engagement Management' : item}</span>
+                <span className="category-arrow">↗</span>
+              </span>
+              <span className="category-total"><strong>{count.toLocaleString()}</strong><span>Level 0–5 total</span></span>
+              <span className="level-count-grid">
+                {levelCounts.map(({ level: currentLevel, count: levelCount }) => (
+                  <span className="level-count-cell" key={currentLevel}>
+                    <span>{currentLevel}</span>
+                    <strong>{levelCount.toLocaleString()}</strong>
+                  </span>
+                ))}
+              </span>
+              {unassigned > 0 && <span className="category-unassigned">{unassigned.toLocaleString()} unassigned</span>}
+            </button>
+          ))}
+        </div>
+
+        <div className="learning-columns">
+          <section className="record-panel" aria-labelledby="entry-panel-title">
+            <p className="eyebrow">Add to your framework</p>
+            <h2 id="entry-panel-title">{entryMode === 'count' ? 'Add certificate count' : 'Record a certification'}</h2>
+            <div className="entry-mode-buttons" role="group" aria-label="Entry type">
+              <button type="button" className={entryMode === 'count' ? 'active' : ''} onClick={() => { setEntryMode('count'); setNotice('') }} aria-pressed={entryMode === 'count'}>Count only</button>
+              <button type="button" className={entryMode === 'record' ? 'active' : ''} onClick={() => { setEntryMode('record'); setNotice('') }} aria-pressed={entryMode === 'record'}>Add person &amp; certificate</button>
+            </div>
+            {entryMode === 'count' ? (
+              <form className="certification-form" onSubmit={setLevelCount}>
+                <p className="count-entry-description">Set the latest count for this learning area and level. Saving replaces the previous manual count and takes precedence over individual records for this level.</p>
+                <label htmlFor="count-category">Learning area</label>
+                <select id="count-category" value={category} onChange={(event) => {
+                  if (isCategory(event.target.value)) setCategory(event.target.value)
+                }}>
+                  {categories.map((item) => <option key={item} value={item}>{item === 'BA' ? 'BA — Business Analysis' : item === 'EM' ? 'EM — Engagement Management' : item}</option>)}
+                </select>
+                <label htmlFor="count-level">Certification level</label>
+                <select id="count-level" value={level} onChange={(event) => {
+                  if (isLevel(event.target.value)) setLevel(event.target.value)
+                }}>
+                  {levels.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+                <label htmlFor="count-to-add">Latest certificate count</label>
+                <input id="count-to-add" type="number" min="0" step="1" inputMode="numeric" value={countInput} onChange={(event) => setCountInput(event.target.value)} placeholder="e.g. 24" required />
+                <button className="add-certification-button" type="submit">Save latest count <span>✓</span></button>
+                {notice && <p className="form-notice" role="status">{notice}</p>}
+              </form>
+            ) : (
+              <form className="certification-form" onSubmit={addCertification}>
+                <label htmlFor="employee-name">Person</label>
+                <input id="employee-name" value={employee} onChange={(event) => setEmployee(event.target.value)} placeholder="e.g. Alex Morgan" maxLength={100} required />
+                <label htmlFor="certification-name">Certification</label>
+                <input id="certification-name" value={certificationName} onChange={(event) => setCertificationName(event.target.value)} placeholder="e.g. AWS Solutions Architect" maxLength={120} required />
+                <label htmlFor="record-category">Learning area</label>
+                <select id="record-category" value={category} onChange={(event) => {
+                  if (isCategory(event.target.value)) setCategory(event.target.value)
+                }}>
+                  {categories.map((item) => <option key={item} value={item}>{item === 'BA' ? 'BA — Business Analysis' : item === 'EM' ? 'EM — Engagement Management' : item}</option>)}
+                </select>
+                <label htmlFor="record-level">Certification level</label>
+                <select id="record-level" value={level} onChange={(event) => {
+                  if (isLevel(event.target.value)) setLevel(event.target.value)
+                }}>
+                  {levels.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+                <button className="add-certification-button" type="submit">Add certification <span>+</span></button>
+                {notice && <p className="form-notice" role="status">{notice}</p>}
+              </form>
+            )}
+            {storageError && <p className="storage-error" role="alert">{storageError} Changes may not persist after you leave this page.</p>}
+          </section>
+
+          <section className="record-panel records-panel" aria-labelledby="records-title">
+            <div className="records-heading">
+              <div>
+                <p className="eyebrow">Individual records</p>
+                <h2 id="records-title">{selectedCategory === 'All' ? 'Recent records' : `${selectedCategory} records`}</h2>
+              </div>
+              {selectedCategory !== 'All' && <button className="show-all-button" onClick={() => setSelectedCategory('All')}>Show all</button>}
+            </div>
+            {visibleRecords.length === 0 ? (
+              <div className="empty-records">
+                <span className="empty-records-mark">+</span>
+                <p>{selectedCategory === 'All' ? 'No individual records yet.' : `No ${selectedCategory} records yet.`}</p>
+                <span>Count-only entries are included in totals.</span>
+              </div>
+            ) : (
+              <ul className="certification-list">
+                {visibleRecords.map((record) => (
+                  <li className="certification-row" key={record.id}>
+                    <span className="record-category-tag">{record.category}</span>
+                    <span className="record-description"><strong>{record.name}</strong><span>{record.employee}</span></span>
+                    <span className="record-level-tag">{record.level ?? 'Unassigned'}</span>
+                    <button className="remove-record-button" onClick={() => removeCertification(record.id)} aria-label={`Remove ${record.name} for ${record.employee}`} title="Remove record">×</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </section>
+    </>
+  )
+}
+
+export default LearningFramework
