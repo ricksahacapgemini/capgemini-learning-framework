@@ -43,7 +43,7 @@ type SpreadsheetColumnMap = {
 }
 
 const storageKey = 'linguaflow-learning-certifications'
-const sharedCountsUrl = 'https://raw.githubusercontent.com/ricksahacapgemini/capgemini-learning-framework-data/main/counts.json'
+const sharedCountsUrl = 'https://raw.githubusercontent.com/ricksahacapgemini/capgemini-learning-framework-data/refs/heads/main/counts.json'
 const sharedCountsEditorUrl = 'https://github.com/ricksahacapgemini/capgemini-learning-framework-data/edit/main/counts.json'
 const emptySpreadsheetColumnMap: SpreadsheetColumnMap = {
   employee: '',
