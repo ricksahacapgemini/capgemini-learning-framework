@@ -5,7 +5,7 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <a className="brand" href="/" aria-label="Capgemini home">
-          <img src="/capgemini-white.svg" alt="Capgemini" />
+          <img src={`${import.meta.env.BASE_URL}capgemini-white.svg`} alt="Capgemini" />
         </a>
         <div className="topbar-right">
           <div className="topbar-context">
