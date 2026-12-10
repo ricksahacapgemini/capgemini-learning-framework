@@ -185,13 +185,14 @@ function parseSpreadsheetLevel(value: string): Level | undefined {
 function buildSpreadsheetRecords(
   rows: SpreadsheetCell[][],
   columnMap: SpreadsheetColumnMap,
+  defaultCategory: Category | '',
 ): { records: Certification[]; skipped: number; mappingComplete: boolean } {
-  const employeeColumn = Number(columnMap.employee)
-  const categoryColumn = Number(columnMap.category)
-  const levelColumn = Number(columnMap.level)
-  const requiredColumns = [columnMap.employee, columnMap.category, columnMap.level]
-  if (requiredColumns.some((column) => column === '')
-    || ![employeeColumn, categoryColumn, levelColumn].every(Number.isInteger)) {
+  const employeeColumn = columnMap.employee === '' ? -1 : Number(columnMap.employee)
+  const categoryColumn = columnMap.category === '' ? -1 : Number(columnMap.category)
+  const levelColumn = columnMap.level === '' ? -1 : Number(columnMap.level)
+  const hasCategoryColumn = Number.isInteger(categoryColumn) && categoryColumn >= 0
+  const requiredColumnsAreValid = [employeeColumn, levelColumn].every((column) => Number.isInteger(column) && column >= 0)
+  if (!requiredColumnsAreValid || (!hasCategoryColumn && !defaultCategory)) {
     return { records: [], skipped: 0, mappingComplete: false }
   }
 
@@ -203,7 +204,9 @@ function buildSpreadsheetRecords(
     if (!row.some((cell) => readCellText(cell) !== '')) continue
 
     const employee = readCellText(row[employeeColumn])
-    const category = parseSpreadsheetCategory(readCellText(row[categoryColumn]))
+    const category = hasCategoryColumn
+      ? parseSpreadsheetCategory(readCellText(row[categoryColumn]))
+      : defaultCategory || undefined
     const level = parseSpreadsheetLevel(readCellText(row[levelColumn]))
     if (!employee || !category || !level) {
       skipped += 1
@@ -265,6 +268,7 @@ function LearningFramework() {
   const [spreadsheetSheets, setSpreadsheetSheets] = useState<SpreadsheetWorksheet[]>([])
   const [selectedSpreadsheetSheet, setSelectedSpreadsheetSheet] = useState('')
   const [spreadsheetColumnMap, setSpreadsheetColumnMap] = useState<SpreadsheetColumnMap>(emptySpreadsheetColumnMap)
+  const [spreadsheetDefaultCategory, setSpreadsheetDefaultCategory] = useState<Category | ''>('')
   const [spreadsheetNotice, setSpreadsheetNotice] = useState('')
   const [spreadsheetNoticeIsError, setSpreadsheetNoticeIsError] = useState(false)
   const { records, manualCounts } = data
@@ -396,6 +400,7 @@ function LearningFramework() {
       setSpreadsheetSheets(importedSheets)
       setSelectedSpreadsheetSheet(firstSheet.name)
       setSpreadsheetColumnMap(guessSpreadsheetColumns(firstSheet.data[0] ?? []))
+      setSpreadsheetDefaultCategory('')
       setSpreadsheetNotice('')
       setSpreadsheetNoticeIsError(false)
     } catch (error) {
@@ -415,15 +420,16 @@ function LearningFramework() {
   ))
   const spreadsheetPreview = useMemo(() => (
     selectedSheet
-      ? buildSpreadsheetRecords(selectedSheet.data, spreadsheetColumnMap)
+      ? buildSpreadsheetRecords(selectedSheet.data, spreadsheetColumnMap, spreadsheetDefaultCategory)
       : { records: [], skipped: 0, mappingComplete: false }
-  ), [selectedSheet, spreadsheetColumnMap])
+  ), [selectedSheet, spreadsheetColumnMap, spreadsheetDefaultCategory])
 
   const selectSpreadsheetSheet = (sheetName: string) => {
     const sheet = spreadsheetSheets.find((item) => item.name === sheetName)
     if (!sheet) return
     setSelectedSpreadsheetSheet(sheetName)
     setSpreadsheetColumnMap(guessSpreadsheetColumns(sheet.data[0] ?? []))
+    setSpreadsheetDefaultCategory('')
     setSpreadsheetNotice('')
     setSpreadsheetNoticeIsError(false)
   }
@@ -449,6 +455,7 @@ function LearningFramework() {
 
     setData((current) => ({ ...current, records: [...importedRecords, ...current.records] }))
     setSelectedCategory('All')
+    setSpreadsheetDefaultCategory('')
     const duplicateCount = spreadsheetPreview.records.length - importedRecords.length
     const skippedMessages = [
       spreadsheetPreview.skipped > 0 ? `${spreadsheetPreview.skipped} invalid rows skipped` : '',
@@ -467,6 +474,7 @@ function LearningFramework() {
     setSelectedSpreadsheetSheet('')
     setSpreadsheetFileName('')
     setSpreadsheetColumnMap(emptySpreadsheetColumnMap)
+    setSpreadsheetDefaultCategory('')
     setSpreadsheetNotice('')
     setSpreadsheetNoticeIsError(false)
   }
@@ -687,7 +695,7 @@ function LearningFramework() {
             {selectedSheet && (
               <div className="spreadsheet-import-panel">
                 <p className="spreadsheet-import-title">Import from {spreadsheetFileName}</p>
-                <p className="spreadsheet-import-description">The first row of the worksheet is used as column headers. Choose the columns for the employee, learning area, and level. Certification is optional. Manual counts remain authoritative for matching level totals. Imported records are saved in this browser only.</p>
+                <p className="spreadsheet-import-description">The first row of the worksheet is used as column headers. Choose the employee and level columns. Map a learning-area column, or choose one default area for all rows if the worksheet has none. Certification is optional. Manual counts remain authoritative for matching level totals. Imported records are saved in this browser only.</p>
                 {spreadsheetSheets.length > 1 && (
                   <label>
                     Worksheet
@@ -700,7 +708,7 @@ function LearningFramework() {
                   {([
                     ['employee', 'Employee name', true],
                     ['certification', 'Certification name', false],
-                    ['category', 'Learning area', true],
+                    ['category', 'Learning area', false],
                     ['level', 'Certification level', true],
                   ] as const).map(([field, label, required]) => (
                     <label key={field}>
@@ -709,16 +717,29 @@ function LearningFramework() {
                         value={spreadsheetColumnMap[field]}
                         onChange={(event) => setSpreadsheetColumnMap((current) => ({ ...current, [field]: event.target.value }))}
                       >
-                        {!required && <option value="">Not included</option>}
+                        {!required && <option value="">{field === 'category' ? 'Use a default below' : 'Not included'}</option>}
                         {spreadsheetColumnNames.map((name, index) => <option key={`${index}-${name}`} value={String(index)}>{name}</option>)}
                       </select>
                     </label>
                   ))}
                 </div>
+                {spreadsheetColumnMap.category === '' && (
+                  <label>
+                    Default learning area for all rows *
+                    <select value={spreadsheetDefaultCategory} onChange={(event) => {
+                      const value = event.target.value
+                      if (value === '') setSpreadsheetDefaultCategory('')
+                      else if (isCategory(value)) setSpreadsheetDefaultCategory(value)
+                    }}>
+                      <option value="">Select a learning area</option>
+                      {categories.map((item) => <option key={item} value={item}>{item === 'BA' ? 'BA — Business Analysis' : item === 'EM' ? 'EM — Engagement Management' : item}</option>)}
+                    </select>
+                  </label>
+                )}
                 <p className="spreadsheet-preview" role="status">
                   {spreadsheetPreview.mappingComplete
                     ? `${spreadsheetPreview.records.length} valid rows ready${spreadsheetPreview.skipped > 0 ? `; ${spreadsheetPreview.skipped} rows will be skipped` : ''}.`
-                    : 'Select the employee name, learning area, and certification level columns.'}
+                    : 'Select the employee and level columns, then map a learning-area column or choose a default area.'}
                 </p>
                 <div className="spreadsheet-import-actions">
                   <button
