@@ -150,6 +150,13 @@ function guessSpreadsheetColumns(headers: SpreadsheetCell[]): SpreadsheetColumnM
   }
 }
 
+function findSpreadsheetDataSheet(sheets: SpreadsheetWorksheet[]): SpreadsheetWorksheet {
+  return sheets.find(({ data }) => {
+    const columns = guessSpreadsheetColumns(data[0] ?? [])
+    return columns.employee !== '' && columns.level !== ''
+  }) ?? sheets[0]
+}
+
 function readCellText(value: SpreadsheetCell | undefined): string {
   if (value instanceof Date) return value.toLocaleDateString()
   return String(value ?? '').trim()
@@ -395,7 +402,7 @@ function LearningFramework() {
         }))
       if (importedSheets.length === 0) throw new Error('The workbook has no non-empty worksheets.')
 
-      const firstSheet = importedSheets[0]
+      const firstSheet = findSpreadsheetDataSheet(importedSheets)
       setSpreadsheetFileName(file.name)
       setSpreadsheetSheets(importedSheets)
       setSelectedSpreadsheetSheet(firstSheet.name)
@@ -717,7 +724,9 @@ function LearningFramework() {
                         value={spreadsheetColumnMap[field]}
                         onChange={(event) => setSpreadsheetColumnMap((current) => ({ ...current, [field]: event.target.value }))}
                       >
-                        {!required && <option value="">{field === 'category' ? 'Use a default below' : 'Not included'}</option>}
+                        <option value="">
+                          {required ? 'Select a column' : field === 'category' ? 'Use a default below' : 'Not included'}
+                        </option>
                         {spreadsheetColumnNames.map((name, index) => <option key={`${index}-${name}`} value={String(index)}>{name}</option>)}
                       </select>
                     </label>
@@ -738,8 +747,10 @@ function LearningFramework() {
                 )}
                 <p className="spreadsheet-preview" role="status">
                   {spreadsheetPreview.mappingComplete
-                    ? `${spreadsheetPreview.records.length} valid rows ready${spreadsheetPreview.skipped > 0 ? `; ${spreadsheetPreview.skipped} rows will be skipped` : ''}.`
-                    : 'Select the employee and level columns, then map a learning-area column or choose a default area.'}
+                    ? spreadsheetPreview.records.length > 0
+                      ? `${spreadsheetPreview.records.length} valid rows ready${spreadsheetPreview.skipped > 0 ? `; ${spreadsheetPreview.skipped} rows will be skipped` : ''}.`
+                      : 'No valid rows found. Check that the selected columns contain employee names and levels from 0 to 5.'
+                    : 'Select the employee and certification-level columns, then map a learning-area column or choose a default area.'}
                 </p>
                 <div className="spreadsheet-import-actions">
                   <button
