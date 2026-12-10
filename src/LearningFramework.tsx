@@ -338,7 +338,6 @@ function LearningFramework() {
   const [countInput, setCountInput] = useState('')
   const [notice, setNotice] = useState('')
   const [storageError, setStorageError] = useState(initialStorage.error)
-  const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null)
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
   const [sharedCounts, setSharedCounts] = useState<SharedCountsSnapshot | null>(emptySharedCountsSnapshot())
   const [sharedCountsUpdatedAt, setSharedCountsUpdatedAt] = useState<string | null>(null)
@@ -367,19 +366,14 @@ function LearningFramework() {
     let active = true
 
     const requestPersistentStorage = async () => {
-      if (!navigator.storage?.persisted || !navigator.storage.persist) {
-        setPersistentStorage(false)
-        return
-      }
+      if (!navigator.storage?.persisted || !navigator.storage.persist) return
 
       const alreadyPersistent = await navigator.storage.persisted()
-      const granted = alreadyPersistent || await navigator.storage.persist()
-      if (active) setPersistentStorage(granted)
+      if (!alreadyPersistent) await navigator.storage.persist()
     }
 
     void requestPersistentStorage().catch((error: unknown) => {
       if (active) {
-        setPersistentStorage(false)
         setStorageError(error instanceof Error
           ? `Browser storage protection could not be enabled: ${error.message}`
           : 'Browser storage protection could not be enabled.')
@@ -663,13 +657,6 @@ function LearningFramework() {
             <a className="storage-tool-link shared-count-edit-link" href={sharedCountsEditorUrl} target="_blank" rel="noreferrer">
               Edit shared counts in GitHub
             </a>
-            <span className={`storage-retention ${persistentStorage ? 'storage-retention-enabled' : 'storage-retention-warning'}`} role="status">
-              {persistentStorage === null
-                ? 'Checking storage protection…'
-                : persistentStorage
-                  ? 'Browser storage protection enabled'
-                  : 'Browser may clear stored data'}
-            </span>
           </div>
         </div>
 

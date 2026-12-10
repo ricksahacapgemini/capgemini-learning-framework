@@ -207,14 +207,6 @@ h1 {
   gap: 7px;
 }
 
-.storage-retention {
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.storage-retention-enabled { color: #246746; }
-.storage-retention-warning { color: #8a641c; }
-
 .storage-tool-link {
   min-height: 31px;
   padding: 0 10px;
