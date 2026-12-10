@@ -12,6 +12,7 @@
     "@vitejs/plugin-react": "latest",
     "react": "latest",
     "react-dom": "latest",
+    "read-excel-file": "^9.3.25",
     "typescript": "latest",
     "vite": "latest"
   },

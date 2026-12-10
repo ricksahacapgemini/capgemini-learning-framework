@@ -372,6 +372,7 @@ h1 {
 
 .records-heading { align-items: flex-start; }
 .records-heading h2 { margin-bottom: 0; }
+.records-actions, .spreadsheet-import-actions { display: flex; align-items: center; gap: 8px; }
 .show-all-button {
   min-height: 32px;
   padding: 0 11px;
@@ -384,6 +385,34 @@ h1 {
 }
 
 .show-all-button:hover { background: #eff8fc; border-color: var(--capgemini-blue); }
+.show-all-button:disabled { cursor: not-allowed; opacity: .55; }
+.spreadsheet-status, .spreadsheet-preview { margin: 10px 0; color: #246746; font-size: 12px; line-height: 1.5; }
+.spreadsheet-status-error { color: #a3332d; }
+.spreadsheet-import-panel {
+  display: grid;
+  gap: 11px;
+  margin: 15px 0;
+  padding: 14px;
+  background: #f7fafb;
+  border: 1px solid #dce7ec;
+  border-radius: 5px;
+}
+.spreadsheet-import-title { margin: 0; color: var(--capgemini-navy); font-size: 13px; font-weight: 700; }
+.spreadsheet-import-description { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.spreadsheet-column-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.spreadsheet-import-panel label { display: grid; gap: 5px; color: #344e5f; font-size: 11px; font-weight: 650; }
+.spreadsheet-import-panel select {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 8px;
+  color: var(--capgemini-navy);
+  background: #ffffff;
+  border: 1px solid #cad6dc;
+  border-radius: 4px;
+  font: inherit;
+}
+.spreadsheet-preview { margin: 0; }
+.spreadsheet-import-actions { justify-content: flex-start; }
 .empty-records {
   min-height: 215px;
   display: flex;
@@ -492,6 +521,9 @@ h1 {
   .category-card { min-height: 132px; padding: 15px; }
   .category-card-top { font-size: 9px; }
   .record-panel { padding: 19px; }
+  .records-actions { gap: 5px; }
+  .records-actions .show-all-button { padding: 0 7px; }
+  .spreadsheet-column-grid { grid-template-columns: 1fr; }
   .entry-mode-buttons button { padding: 7px 5px; font-size: 10px; }
   .footer { align-items: flex-start; flex-direction: column; justify-content: center; gap: 5px; padding: 14px 18px; font-size: 10px; }
 }

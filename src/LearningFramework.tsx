@@ -1,4 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import readXlsxFile from 'read-excel-file/browser'
 
 const categories = [
   'Architect',
@@ -29,8 +30,25 @@ type LearningData = {
   records: Certification[]
   manualCounts: ManualCounts
 }
+type SpreadsheetCell = string | number | boolean | Date | null
+type SpreadsheetWorksheet = {
+  name: string
+  data: SpreadsheetCell[][]
+}
+type SpreadsheetColumnMap = {
+  employee: string
+  certification: string
+  category: string
+  level: string
+}
 
 const storageKey = 'linguaflow-learning-certifications'
+const emptySpreadsheetColumnMap: SpreadsheetColumnMap = {
+  employee: '',
+  certification: '',
+  category: '',
+  level: '',
+}
 
 function isCategory(value: unknown): value is Category {
   return typeof value === 'string' && categories.some((category) => category === value)
@@ -113,6 +131,100 @@ function parseLearningData(value: unknown): LearningData | undefined {
   return undefined
 }
 
+function normalizeHeader(value: unknown): string {
+  return String(value ?? '').toLocaleLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function findSpreadsheetColumn(headers: SpreadsheetCell[], aliases: string[]): string {
+  const normalizedAliases = aliases.map(normalizeHeader)
+  const index = headers.findIndex((header) => normalizedAliases.includes(normalizeHeader(header)))
+  return index < 0 ? '' : String(index)
+}
+
+function guessSpreadsheetColumns(headers: SpreadsheetCell[]): SpreadsheetColumnMap {
+  return {
+    employee: findSpreadsheetColumn(headers, ['employee', 'employee name', 'person', 'person name', 'name']),
+    certification: findSpreadsheetColumn(headers, ['certification', 'certification name', 'certificate', 'credential']),
+    category: findSpreadsheetColumn(headers, ['category', 'learning area', 'area', 'capability']),
+    level: findSpreadsheetColumn(headers, ['level', 'certification level']),
+  }
+}
+
+function readCellText(value: SpreadsheetCell | undefined): string {
+  if (value instanceof Date) return value.toLocaleDateString()
+  return String(value ?? '').trim()
+}
+
+function parseSpreadsheetCategory(value: string): Category | undefined {
+  const normalized = normalizeHeader(value)
+  const aliases: Record<string, Category> = {
+    architect: 'Architect',
+    ba: 'BA',
+    babusinessanalysis: 'BA',
+    businessanalysis: 'BA',
+    businessanalysisba: 'BA',
+    industry: 'Industry',
+    cloud: 'Cloud',
+    ai: 'AI',
+    claude: 'Claude',
+    ocean: 'Ocean',
+    agile: 'Agile',
+    em: 'EM',
+    emengagementmanagement: 'EM',
+    engagementmanagement: 'EM',
+    engagementmanagementem: 'EM',
+  }
+  return aliases[normalized]
+}
+
+function parseSpreadsheetLevel(value: string): Level | undefined {
+  const match = value.match(/(?:level|l)?\s*([0-5])(?:\b|$)/i)
+  return match ? `Level ${match[1]}` as Level : undefined
+}
+
+function buildSpreadsheetRecords(
+  rows: SpreadsheetCell[][],
+  columnMap: SpreadsheetColumnMap,
+): { records: Certification[]; skipped: number; mappingComplete: boolean } {
+  const employeeColumn = Number(columnMap.employee)
+  const categoryColumn = Number(columnMap.category)
+  const levelColumn = Number(columnMap.level)
+  const requiredColumns = [columnMap.employee, columnMap.category, columnMap.level]
+  if (requiredColumns.some((column) => column === '')
+    || ![employeeColumn, categoryColumn, levelColumn].every(Number.isInteger)) {
+    return { records: [], skipped: 0, mappingComplete: false }
+  }
+
+  const certificationColumn = columnMap.certification === '' ? -1 : Number(columnMap.certification)
+  const records: Certification[] = []
+  let skipped = 0
+
+  for (const row of rows.slice(1)) {
+    if (!row.some((cell) => readCellText(cell) !== '')) continue
+
+    const employee = readCellText(row[employeeColumn])
+    const category = parseSpreadsheetCategory(readCellText(row[categoryColumn]))
+    const level = parseSpreadsheetLevel(readCellText(row[levelColumn]))
+    if (!employee || !category || !level) {
+      skipped += 1
+      continue
+    }
+
+    const certificationName = certificationColumn < 0
+      ? 'Imported from Excel'
+      : readCellText(row[certificationColumn]) || 'Imported from Excel'
+    records.push({
+      id: crypto.randomUUID(),
+      employee,
+      name: certificationName,
+      category,
+      level,
+    })
+  }
+
+  return { records, skipped, mappingComplete: true }
+}
+
 function readLearningData(): LearningData {
   const saved = window.localStorage.getItem(storageKey)
   if (!saved) return { records: [], manualCounts: {} }
@@ -148,6 +260,13 @@ function LearningFramework() {
   const [backupNotice, setBackupNotice] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
   const backupFileInput = useRef<HTMLInputElement>(null)
+  const spreadsheetFileInput = useRef<HTMLInputElement>(null)
+  const [spreadsheetFileName, setSpreadsheetFileName] = useState('')
+  const [spreadsheetSheets, setSpreadsheetSheets] = useState<SpreadsheetWorksheet[]>([])
+  const [selectedSpreadsheetSheet, setSelectedSpreadsheetSheet] = useState('')
+  const [spreadsheetColumnMap, setSpreadsheetColumnMap] = useState<SpreadsheetColumnMap>(emptySpreadsheetColumnMap)
+  const [spreadsheetNotice, setSpreadsheetNotice] = useState('')
+  const [spreadsheetNoticeIsError, setSpreadsheetNoticeIsError] = useState(false)
   const { records, manualCounts } = data
 
   useEffect(() => {
@@ -251,6 +370,105 @@ function LearningFramework() {
     } finally {
       input.value = ''
     }
+  }
+
+  const loadSpreadsheet = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+
+    setSpreadsheetSheets([])
+    setSelectedSpreadsheetSheet('')
+    setSpreadsheetNotice('')
+    setSpreadsheetNoticeIsError(false)
+    try {
+      const sheets = await readXlsxFile(file)
+      const importedSheets = sheets
+        .filter(({ data: sheetData }) => sheetData.length > 0)
+        .map(({ sheet, data: sheetData }) => ({
+          name: sheet,
+          data: sheetData,
+        }))
+      if (importedSheets.length === 0) throw new Error('The workbook has no non-empty worksheets.')
+
+      const firstSheet = importedSheets[0]
+      setSpreadsheetFileName(file.name)
+      setSpreadsheetSheets(importedSheets)
+      setSelectedSpreadsheetSheet(firstSheet.name)
+      setSpreadsheetColumnMap(guessSpreadsheetColumns(firstSheet.data[0] ?? []))
+      setSpreadsheetNotice('')
+      setSpreadsheetNoticeIsError(false)
+    } catch (error) {
+      setSpreadsheetNotice(error instanceof Error
+        ? `Excel file could not be read: ${error.message}`
+        : 'Excel file could not be read.')
+      setSpreadsheetNoticeIsError(true)
+    } finally {
+      input.value = ''
+    }
+  }
+
+  const selectedSheet = spreadsheetSheets.find((sheet) => sheet.name === selectedSpreadsheetSheet)
+  const spreadsheetHeaders = selectedSheet?.data[0] ?? []
+  const spreadsheetColumnNames = spreadsheetHeaders.map((header, index) => (
+    readCellText(header) || `Column ${index + 1}`
+  ))
+  const spreadsheetPreview = useMemo(() => (
+    selectedSheet
+      ? buildSpreadsheetRecords(selectedSheet.data, spreadsheetColumnMap)
+      : { records: [], skipped: 0, mappingComplete: false }
+  ), [selectedSheet, spreadsheetColumnMap])
+
+  const selectSpreadsheetSheet = (sheetName: string) => {
+    const sheet = spreadsheetSheets.find((item) => item.name === sheetName)
+    if (!sheet) return
+    setSelectedSpreadsheetSheet(sheetName)
+    setSpreadsheetColumnMap(guessSpreadsheetColumns(sheet.data[0] ?? []))
+    setSpreadsheetNotice('')
+    setSpreadsheetNoticeIsError(false)
+  }
+
+  const importSpreadsheetRecords = () => {
+    const existingKeys = new Set(records.map((record) => (
+      `${record.category}|${record.level}|${record.employee.toLocaleLowerCase()}|${record.name.toLocaleLowerCase()}`
+    )))
+    const importedRecords = spreadsheetPreview.records.filter((record) => {
+      const key = `${record.category}|${record.level}|${record.employee.toLocaleLowerCase()}|${record.name.toLocaleLowerCase()}`
+      if (existingKeys.has(key)) return false
+      existingKeys.add(key)
+      return true
+    })
+
+    if (importedRecords.length === 0) {
+      setSpreadsheetNotice(`No new records imported; ${spreadsheetPreview.records.length} duplicate records were skipped.`)
+      setSpreadsheetNoticeIsError(false)
+      return
+    }
+
+    if (!window.confirm(`Add ${importedRecords.length} records from ${spreadsheetFileName}? Existing records will be kept.`)) return
+
+    setData((current) => ({ ...current, records: [...importedRecords, ...current.records] }))
+    setSelectedCategory('All')
+    const duplicateCount = spreadsheetPreview.records.length - importedRecords.length
+    const skippedMessages = [
+      spreadsheetPreview.skipped > 0 ? `${spreadsheetPreview.skipped} invalid rows skipped` : '',
+      duplicateCount > 0 ? `${duplicateCount} duplicate records skipped` : '',
+    ].filter(Boolean)
+    setSpreadsheetNotice(`${importedRecords.length} records imported${skippedMessages.length > 0 ? `; ${skippedMessages.join('; ')}` : ''}.`)
+    setSpreadsheetNoticeIsError(false)
+    setSpreadsheetSheets([])
+    setSelectedSpreadsheetSheet('')
+    setSpreadsheetFileName('')
+    setSpreadsheetColumnMap(emptySpreadsheetColumnMap)
+  }
+
+  const closeSpreadsheetImport = () => {
+    setSpreadsheetSheets([])
+    setSelectedSpreadsheetSheet('')
+    setSpreadsheetFileName('')
+    setSpreadsheetColumnMap(emptySpreadsheetColumnMap)
+    setSpreadsheetNotice('')
+    setSpreadsheetNoticeIsError(false)
   }
 
   const visibleRecords = useMemo(() => records.filter((record) => (
@@ -452,8 +670,69 @@ function LearningFramework() {
                 <p className="eyebrow">Individual records</p>
                 <h2 id="records-title">{selectedCategory === 'All' ? 'Recent records' : `${selectedCategory} records`}</h2>
               </div>
-              {selectedCategory !== 'All' && <button className="show-all-button" onClick={() => setSelectedCategory('All')}>Show all</button>}
+              <div className="records-actions">
+                <button className="show-all-button" type="button" onClick={() => spreadsheetFileInput.current?.click()}>Import Excel</button>
+                <input
+                  ref={spreadsheetFileInput}
+                  className="backup-file-input"
+                  type="file"
+                  accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  aria-label="Select an Excel workbook"
+                  onChange={loadSpreadsheet}
+                />
+                {selectedCategory !== 'All' && <button className="show-all-button" type="button" onClick={() => setSelectedCategory('All')}>Show all</button>}
+              </div>
             </div>
+            {spreadsheetNotice && <p className={`spreadsheet-status ${spreadsheetNoticeIsError ? 'spreadsheet-status-error' : ''}`} role={spreadsheetNoticeIsError ? 'alert' : 'status'}>{spreadsheetNotice}</p>}
+            {selectedSheet && (
+              <div className="spreadsheet-import-panel">
+                <p className="spreadsheet-import-title">Import from {spreadsheetFileName}</p>
+                <p className="spreadsheet-import-description">The first row of the worksheet is used as column headers. Choose the columns for the employee, learning area, and level. Certification is optional. Manual counts remain authoritative for matching level totals. Imported records are saved in this browser only.</p>
+                {spreadsheetSheets.length > 1 && (
+                  <label>
+                    Worksheet
+                    <select value={selectedSpreadsheetSheet} onChange={(event) => selectSpreadsheetSheet(event.target.value)}>
+                      {spreadsheetSheets.map((sheet) => <option key={sheet.name} value={sheet.name}>{sheet.name}</option>)}
+                    </select>
+                  </label>
+                )}
+                <div className="spreadsheet-column-grid">
+                  {([
+                    ['employee', 'Employee name', true],
+                    ['certification', 'Certification name', false],
+                    ['category', 'Learning area', true],
+                    ['level', 'Certification level', true],
+                  ] as const).map(([field, label, required]) => (
+                    <label key={field}>
+                      {label}{required ? ' *' : ''}
+                      <select
+                        value={spreadsheetColumnMap[field]}
+                        onChange={(event) => setSpreadsheetColumnMap((current) => ({ ...current, [field]: event.target.value }))}
+                      >
+                        {!required && <option value="">Not included</option>}
+                        {spreadsheetColumnNames.map((name, index) => <option key={`${index}-${name}`} value={String(index)}>{name}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <p className="spreadsheet-preview" role="status">
+                  {spreadsheetPreview.mappingComplete
+                    ? `${spreadsheetPreview.records.length} valid rows ready${spreadsheetPreview.skipped > 0 ? `; ${spreadsheetPreview.skipped} rows will be skipped` : ''}.`
+                    : 'Select the employee name, learning area, and certification level columns.'}
+                </p>
+                <div className="spreadsheet-import-actions">
+                  <button
+                    className="show-all-button"
+                    type="button"
+                    onClick={importSpreadsheetRecords}
+                    disabled={!spreadsheetPreview.mappingComplete || spreadsheetPreview.records.length === 0}
+                  >
+                    Add valid records
+                  </button>
+                  <button className="show-all-button" type="button" onClick={closeSpreadsheetImport}>Cancel</button>
+                </div>
+              </div>
+            )}
             {visibleRecords.length === 0 ? (
               <div className="empty-records">
                 <span className="empty-records-mark">+</span>
