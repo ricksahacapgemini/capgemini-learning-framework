@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 const categories = [
   'Architect',
@@ -100,20 +100,26 @@ function parseManualCounts(value: unknown): ManualCounts | undefined {
   return result
 }
 
+function parseLearningData(value: unknown): LearningData | undefined {
+  const legacyRecords = parseCertifications(value)
+  if (legacyRecords) return { records: legacyRecords, manualCounts: {} }
+
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const data = value as Record<string, unknown>
+    const records = parseCertifications(data.records)
+    const manualCounts = parseManualCounts(data.manualCounts)
+    if (records && manualCounts) return { records, manualCounts }
+  }
+  return undefined
+}
+
 function readLearningData(): LearningData {
   const saved = window.localStorage.getItem(storageKey)
   if (!saved) return { records: [], manualCounts: {} }
 
   const parsed: unknown = JSON.parse(saved)
-  const legacyRecords = parseCertifications(parsed)
-  if (legacyRecords) return { records: legacyRecords, manualCounts: {} }
-
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    const data = parsed as Record<string, unknown>
-    const records = parseCertifications(data.records)
-    const manualCounts = parseManualCounts(data.manualCounts)
-    if (records && manualCounts) return { records, manualCounts }
-  }
+  const data = parseLearningData(parsed)
+  if (data) return data
   throw new Error('Saved certification data has an unexpected format.')
 }
 
@@ -129,6 +135,7 @@ function LearningFramework() {
     }
   })
   const [data, setData] = useState<LearningData>(initialStorage.data)
+  const [storageReady, setStorageReady] = useState(!initialStorage.error)
   const [employee, setEmployee] = useState('')
   const [certificationName, setCertificationName] = useState('')
   const [category, setCategory] = useState<Category>('Architect')
@@ -137,17 +144,48 @@ function LearningFramework() {
   const [countInput, setCountInput] = useState('')
   const [notice, setNotice] = useState('')
   const [storageError, setStorageError] = useState(initialStorage.error)
+  const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null)
+  const [backupNotice, setBackupNotice] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
+  const backupFileInput = useRef<HTMLInputElement>(null)
   const { records, manualCounts } = data
 
   useEffect(() => {
-    if (initialStorage.error) return
+    if (!storageReady) return
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(data))
     } catch {
       setStorageError('Certification data could not be saved in this browser.')
     }
-  }, [data, initialStorage.error])
+  }, [data, storageReady])
+
+  useEffect(() => {
+    let active = true
+
+    const requestPersistentStorage = async () => {
+      if (!navigator.storage?.persisted || !navigator.storage.persist) {
+        setPersistentStorage(false)
+        return
+      }
+
+      const alreadyPersistent = await navigator.storage.persisted()
+      const granted = alreadyPersistent || await navigator.storage.persist()
+      if (active) setPersistentStorage(granted)
+    }
+
+    void requestPersistentStorage().catch((error: unknown) => {
+      if (active) {
+        setPersistentStorage(false)
+        setStorageError(error instanceof Error
+          ? `Browser storage protection could not be enabled: ${error.message}`
+          : 'Browser storage protection could not be enabled.')
+      }
+    })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const counts = useMemo(() => categories.map((item) => {
     const unassigned = (manualCounts[item]?.Unassigned ?? 0)
@@ -167,6 +205,53 @@ function LearningFramework() {
     }
   }), [manualCounts, records])
   const totalCount = counts.reduce((total, item) => total + item.count, 0)
+
+  const downloadBackup = () => {
+    const backup = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      records,
+      manualCounts,
+    }
+    const backupUrl = URL.createObjectURL(new Blob(
+      [JSON.stringify(backup, null, 2)],
+      { type: 'application/json' },
+    ))
+    const link = document.createElement('a')
+    link.href = backupUrl
+    link.download = `capgemini-learning-framework-${new Date().toISOString().slice(0, 10)}.json`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(backupUrl), 1000)
+    setBackupNotice('Backup downloaded. Keep it somewhere safe, such as OneDrive.')
+  }
+
+  const restoreBackup = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+
+    try {
+      if (!window.confirm('Restoring this backup replaces all counts and individual records in this browser. Continue?')) return
+
+      const parsed: unknown = JSON.parse(await file.text())
+      const restoredData = parseLearningData(parsed)
+      if (!restoredData) throw new Error('The selected file is not a valid framework backup.')
+
+      setData(restoredData)
+      setStorageReady(true)
+      setStorageError('')
+      setBackupNotice('Backup restored. The data is saved in this browser.')
+    } catch (error) {
+      setBackupNotice('')
+      setStorageError(error instanceof Error
+        ? `Backup could not be restored: ${error.message}`
+        : 'Backup could not be restored.')
+    } finally {
+      input.value = ''
+    }
+  }
 
   const visibleRecords = useMemo(() => records.filter((record) => (
     selectedCategory === 'All' || record.category === selectedCategory
@@ -257,7 +342,29 @@ function LearningFramework() {
             <p className="eyebrow">Overview</p>
             <h2>Certification counts by level</h2>
           </div>
-          <span className="local-data-note">Stored in this browser · no shared sync</span>
+          <div className="storage-tools">
+            <span className="local-data-note">Saved in this browser · no shared sync</span>
+            <span className={`storage-retention ${persistentStorage ? 'storage-retention-enabled' : 'storage-retention-warning'}`} role="status">
+              {persistentStorage === null
+                ? 'Checking storage protection…'
+                : persistentStorage
+                  ? 'Browser storage protection enabled'
+                  : 'Browser may clear stored data'}
+            </span>
+            <div className="backup-actions">
+              <button type="button" className="backup-button" onClick={downloadBackup}>Download backup</button>
+              <button type="button" className="backup-button" onClick={() => backupFileInput.current?.click()}>Restore backup</button>
+              <input
+                ref={backupFileInput}
+                className="backup-file-input"
+                type="file"
+                accept="application/json,.json"
+                aria-label="Select a framework backup file"
+                onChange={restoreBackup}
+              />
+            </div>
+            {backupNotice && <span className="backup-status" role="status">{backupNotice}</span>}
+          </div>
         </div>
 
         <div className="category-grid">
