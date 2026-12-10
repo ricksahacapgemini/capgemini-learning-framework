@@ -43,11 +43,35 @@ type SpreadsheetColumnMap = {
 }
 
 const storageKey = 'linguaflow-learning-certifications'
+const sharedCountsUrl = 'https://raw.githubusercontent.com/ricksahacapgemini/capgemini-learning-framework-data/main/counts.json'
+const sharedCountsEditorUrl = 'https://github.com/ricksahacapgemini/capgemini-learning-framework-data/edit/main/counts.json'
 const emptySpreadsheetColumnMap: SpreadsheetColumnMap = {
   employee: '',
   certification: '',
   category: '',
   level: '',
+}
+type SharedCountsSnapshot = Record<Category, Record<Level, number>>
+type SharedCountsDocument = {
+  published: boolean
+  updatedAt: string | null
+  counts: SharedCountsSnapshot
+}
+type SharedCountsLoadState = 'loading' | 'unpublished' | 'available' | 'error'
+
+function emptySharedCountsSnapshot(): SharedCountsSnapshot {
+  const counts = {} as SharedCountsSnapshot
+  for (const item of categories) {
+    counts[item] = {
+      'Level 0': 0,
+      'Level 1': 0,
+      'Level 2': 0,
+      'Level 3': 0,
+      'Level 4': 0,
+      'Level 5': 0,
+    }
+  }
+  return counts
 }
 
 function isCategory(value: unknown): value is Category {
@@ -116,6 +140,54 @@ function parseManualCounts(value: unknown): ManualCounts | undefined {
     result[categoryName] = levelCounts
   }
   return result
+}
+
+function parseSharedCountsDocument(value: unknown): SharedCountsDocument | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const document = value as Record<string, unknown>
+  if (document.version !== 1 || typeof document.published !== 'boolean') return undefined
+
+  if (!document.published) {
+    if (document.updatedAt !== null
+      || !document.counts
+      || typeof document.counts !== 'object'
+      || Array.isArray(document.counts)) {
+      return undefined
+    }
+    return { published: false, updatedAt: null, counts: emptySharedCountsSnapshot() }
+  }
+
+  if (typeof document.updatedAt !== 'string'
+    || Number.isNaN(Date.parse(document.updatedAt))
+    || !document.counts
+    || typeof document.counts !== 'object'
+    || Array.isArray(document.counts)) {
+    return undefined
+  }
+
+  const sourceCounts = document.counts as Record<string, unknown>
+  const counts = {} as SharedCountsSnapshot
+  for (const item of categories) {
+    const sourceLevels = sourceCounts[item]
+    if (!sourceLevels || typeof sourceLevels !== 'object' || Array.isArray(sourceLevels)) return undefined
+
+    const levelCounts: Record<Level, number> = {
+      'Level 0': 0,
+      'Level 1': 0,
+      'Level 2': 0,
+      'Level 3': 0,
+      'Level 4': 0,
+      'Level 5': 0,
+    }
+    for (const currentLevel of levels) {
+      const count = (sourceLevels as Record<string, unknown>)[currentLevel]
+      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return undefined
+      levelCounts[currentLevel] = count
+    }
+    counts[item] = levelCounts
+  }
+
+  return { published: true, updatedAt: document.updatedAt, counts }
 }
 
 function parseLearningData(value: unknown): LearningData | undefined {
@@ -269,6 +341,10 @@ function LearningFramework() {
   const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null)
   const [backupNotice, setBackupNotice] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
+  const [sharedCounts, setSharedCounts] = useState<SharedCountsSnapshot | null>(emptySharedCountsSnapshot())
+  const [sharedCountsUpdatedAt, setSharedCountsUpdatedAt] = useState<string | null>(null)
+  const [sharedCountsLoadState, setSharedCountsLoadState] = useState<SharedCountsLoadState>('loading')
+  const [sharedCountsLoadError, setSharedCountsLoadError] = useState('')
   const backupFileInput = useRef<HTMLInputElement>(null)
   const spreadsheetFileInput = useRef<HTMLInputElement>(null)
   const [spreadsheetFileName, setSpreadsheetFileName] = useState('')
@@ -317,14 +393,61 @@ function LearningFramework() {
     }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    let requestInProgress = false
+    let hasLoadedDocument = false
+
+    const refreshSharedCounts = async () => {
+      if (requestInProgress) return
+      requestInProgress = true
+      try {
+        const response = await fetch(`${sharedCountsUrl}?refresh=${Date.now()}`, { cache: 'no-store' })
+        if (!response.ok) throw new Error(`Shared counts could not be loaded (HTTP ${response.status}).`)
+        const document = parseSharedCountsDocument(await response.json())
+        if (!document) throw new Error('The shared counts file has an invalid format.')
+        if (!active) return
+
+        hasLoadedDocument = true
+        setSharedCounts(document.counts)
+        setSharedCountsUpdatedAt(document.updatedAt)
+        setSharedCountsLoadError('')
+        setSharedCountsLoadState(document.published ? 'available' : 'unpublished')
+      } catch (error) {
+        if (!active) return
+        if (!hasLoadedDocument) setSharedCounts(null)
+        setSharedCountsLoadState('error')
+        setSharedCountsLoadError(error instanceof Error
+          ? error.message
+          : 'Shared counts could not be loaded.')
+      } finally {
+        requestInProgress = false
+      }
+    }
+
+    const handleFocus = () => { void refreshSharedCounts() }
+    void refreshSharedCounts()
+    const intervalId = window.setInterval(() => { void refreshSharedCounts() }, 30_000)
+    window.addEventListener('focus', handleFocus)
+    return () => {
+      active = false
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', handleFocus)
+    }
+  }, [])
+
   const counts = useMemo(() => categories.map((item) => {
-    const unassigned = (manualCounts[item]?.Unassigned ?? 0)
-      + records.filter((record) => record.category === item && record.level === null).length
+    const unassigned = sharedCounts
+      ? 0
+      : (manualCounts[item]?.Unassigned ?? 0)
+        + records.filter((record) => record.category === item && record.level === null).length
     const levelCounts = levels.map((currentLevel) => {
       const recordCount = records.filter((record) => record.category === item && record.level === currentLevel).length
       return {
         level: currentLevel,
-        count: manualCounts[item]?.[currentLevel] ?? recordCount,
+        count: sharedCounts
+          ? sharedCounts[item][currentLevel]
+          : manualCounts[item]?.[currentLevel] ?? recordCount,
       }
     })
     return {
@@ -333,8 +456,17 @@ function LearningFramework() {
       levelCounts,
       count: levelCounts.reduce((total, entry) => total + entry.count, 0),
     }
-  }), [manualCounts, records])
+  }), [manualCounts, records, sharedCounts])
   const totalCount = counts.reduce((total, item) => total + item.count, 0)
+  const sharedCountsStatus = sharedCountsLoadState === 'loading'
+    ? 'Loading public shared counts from GitHub…'
+    : sharedCountsLoadState === 'unpublished'
+      ? 'Approved shared counts have not been published; showing shared zero placeholders.'
+      : sharedCountsLoadState === 'available'
+      ? `Shared counts are public to anyone on the internet${sharedCountsUpdatedAt ? ` · updated ${new Date(sharedCountsUpdatedAt).toLocaleString()}` : ''}.`
+        : sharedCounts
+          ? `Could not refresh shared counts; showing the last published values${sharedCountsUpdatedAt ? ` from ${new Date(sharedCountsUpdatedAt).toLocaleString()}` : ''}.`
+          : `Shared counts are unavailable; showing this browser’s local data. ${sharedCountsLoadError}`
 
   const downloadBackup = () => {
     const backup = {
@@ -576,7 +708,10 @@ function LearningFramework() {
             <h2>Certification counts by level</h2>
           </div>
           <div className="storage-tools">
-            <span className="local-data-note">Saved in this browser · no shared sync</span>
+            <span className="shared-count-status" role="status">{sharedCountsStatus}</span>
+            <a className="backup-button shared-count-edit-link" href={sharedCountsEditorUrl} target="_blank" rel="noreferrer">
+              Edit shared counts in GitHub
+            </a>
             <span className={`storage-retention ${persistentStorage ? 'storage-retention-enabled' : 'storage-retention-warning'}`} role="status">
               {persistentStorage === null
                 ? 'Checking storage protection…'
@@ -629,33 +764,47 @@ function LearningFramework() {
         <div className="learning-columns">
           <section className="record-panel" aria-labelledby="entry-panel-title">
             <p className="eyebrow">Add to your framework</p>
-            <h2 id="entry-panel-title">{entryMode === 'count' ? 'Add certificate count' : 'Record a certification'}</h2>
+            <h2 id="entry-panel-title">
+              {entryMode === 'count'
+                ? sharedCounts ? 'Update shared counts' : 'Add certificate count'
+                : 'Record a certification'}
+            </h2>
             <div className="entry-mode-buttons" role="group" aria-label="Entry type">
               <button type="button" className={entryMode === 'count' ? 'active' : ''} onClick={() => { setEntryMode('count'); setNotice('') }} aria-pressed={entryMode === 'count'}>Count only</button>
               <button type="button" className={entryMode === 'record' ? 'active' : ''} onClick={() => { setEntryMode('record'); setNotice('') }} aria-pressed={entryMode === 'record'}>Add person &amp; certificate</button>
             </div>
             {entryMode === 'count' ? (
-              <form className="certification-form" onSubmit={setLevelCount}>
-                <p className="count-entry-description">Set the latest count for this learning area and level. Saving replaces the previous manual count and takes precedence over individual records for this level.</p>
-                <label htmlFor="count-category">Learning area</label>
-                <select id="count-category" value={category} onChange={(event) => {
-                  if (isCategory(event.target.value)) setCategory(event.target.value)
-                }}>
-                  {categories.map((item) => <option key={item} value={item}>{item === 'BA' ? 'BA — Business Analysis' : item === 'EM' ? 'EM — Engagement Management' : item}</option>)}
-                </select>
-                <label htmlFor="count-level">Certification level</label>
-                <select id="count-level" value={level} onChange={(event) => {
-                  if (isLevel(event.target.value)) setLevel(event.target.value)
-                }}>
-                  {levels.map((item) => <option key={item} value={item}>{item}</option>)}
-                </select>
-                <label htmlFor="count-to-add">Latest certificate count</label>
-                <input id="count-to-add" type="number" min="0" step="1" inputMode="numeric" value={countInput} onChange={(event) => setCountInput(event.target.value)} placeholder="e.g. 24" required />
-                <button className="add-certification-button" type="submit">Save latest count <span>✓</span></button>
-                {notice && <p className="form-notice" role="status">{notice}</p>}
-              </form>
+              sharedCounts ? (
+                <div className="certification-form">
+                  <p className="count-entry-description">The dashboard now uses the shared public counts file. Authorized GitHub editors can update it; changes appear for everyone after the file is committed.</p>
+                  <a className="add-certification-button shared-count-edit-button" href={sharedCountsEditorUrl} target="_blank" rel="noreferrer">
+                    Edit shared counts in GitHub <span>↗</span>
+                  </a>
+                </div>
+              ) : (
+                <form className="certification-form" onSubmit={setLevelCount}>
+                  <p className="count-entry-description">Set a count stored only in this browser. Once shared counts are published, update them using the public GitHub counts file.</p>
+                  <label htmlFor="count-category">Learning area</label>
+                  <select id="count-category" value={category} onChange={(event) => {
+                    if (isCategory(event.target.value)) setCategory(event.target.value)
+                  }}>
+                    {categories.map((item) => <option key={item} value={item}>{item === 'BA' ? 'BA — Business Analysis' : item === 'EM' ? 'EM — Engagement Management' : item}</option>)}
+                  </select>
+                  <label htmlFor="count-level">Certification level</label>
+                  <select id="count-level" value={level} onChange={(event) => {
+                    if (isLevel(event.target.value)) setLevel(event.target.value)
+                  }}>
+                    {levels.map((item) => <option key={item} value={item}>{item}</option>)}
+                  </select>
+                  <label htmlFor="count-to-add">Latest certificate count</label>
+                  <input id="count-to-add" type="number" min="0" step="1" inputMode="numeric" value={countInput} onChange={(event) => setCountInput(event.target.value)} placeholder="e.g. 24" required />
+                  <button className="add-certification-button" type="submit">Save latest count <span>✓</span></button>
+                  {notice && <p className="form-notice" role="status">{notice}</p>}
+                </form>
+              )
             ) : (
               <form className="certification-form" onSubmit={addCertification}>
+                <p className="count-entry-description">Individual records are stored only in this browser and do not change the shared aggregate counts.</p>
                 <label htmlFor="employee-name">Person</label>
                 <input id="employee-name" value={employee} onChange={(event) => setEmployee(event.target.value)} placeholder="e.g. Alex Morgan" maxLength={100} required />
                 <label htmlFor="certification-name">Certification</label>

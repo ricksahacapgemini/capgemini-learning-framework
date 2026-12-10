@@ -4,7 +4,7 @@ A responsive dashboard for tracking Level 0 through Level 5 certification counts
 
 ## Live framework
 
-Open the [Capgemini Learning Framework](https://ricksahacapgemini.github.io/capgemini-learning-framework/) from anywhere. Counts are stored in the browser and do not sync across devices.
+Open the [Capgemini Learning Framework](https://ricksahacapgemini.github.io/capgemini-learning-framework/) from anywhere. Once approved aggregate counts are published to the public data repository, the dashboard reads the same counts for every visitor. Until then, it shows shared zero placeholders.
 
 ## Run locally
 
@@ -24,12 +24,15 @@ npm run preview
 
 ## Certification tracking
 
-- Set the latest count directly by learning area and level without entering personal details; saving replaces the previous manual count.
+- After shared counts are published, authorized GitHub editors update the aggregate counts in the [public data repository](https://github.com/ricksahacapgemini/capgemini-learning-framework-data); the dashboard refreshes the shared values every 30 seconds and when a visitor returns to the page. Viewing does not require GitHub sign-in.
+- The data repository is public. Publish only aggregate counts approved for internet-wide visibility. Do not add employee names, IDs, certification names, or other personal or confidential information.
 - Optionally record individual certifications by person, certification name, and level.
 - Review all six level counts and the category total on each dashboard card.
-- A saved manual count is authoritative for that level; otherwise the dashboard counts individual records.
+- Published shared counts are authoritative for the dashboard. Individual records do not change the shared totals.
 - Category and overall totals sum Levels 0–5; unassigned legacy counts are shown separately.
 - Select a learning-area card to filter individual records.
-- In **Individual records**, choose **Import Excel** to add people from an `.xlsx` workbook. The first worksheet row must contain headers; map the employee and level columns, then map a learning-area column or choose a default area for all rows. A certification column is optional. Valid rows are appended, existing records are kept, and duplicate records are skipped. Imported names are stored in the current browser and are not shared with other visitors.
-- Counts are saved in the current browser's local storage. The app requests persistent browser storage where supported, but browser data can still be cleared and is not synced to an account or other devices.
-- Use **Download backup** to save a JSON copy somewhere safe, such as OneDrive. Use **Restore backup** to load it again; restoring replaces the data in the current browser.
+- In **Individual records**, choose **Import Excel** to add people from an `.xlsx` workbook. The first worksheet row must contain headers; map the employee and level columns, then map a learning-area column or choose a default area for all rows. A certification column is optional. Valid rows are appended, existing records are kept, and duplicate records are skipped. Imported names and individual records remain in the current browser and are not shared.
+- Individual records and fallback local data are saved in the current browser's local storage. The app requests persistent browser storage where supported, but browser data can still be cleared and is not synced to an account or other devices.
+- Use **Download backup** to save a JSON copy of this browser's local data somewhere safe, such as OneDrive. Use **Restore backup** to load it again; restoring replaces the data in the current browser.
+
+Existing browser data is not automatically copied into the shared repository. An authorized editor must enter an approved aggregate dataset there. The repository currently contains an unpublished template.

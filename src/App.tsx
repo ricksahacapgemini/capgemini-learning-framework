@@ -57,7 +57,7 @@ function App() {
 
       <footer className="footer">
         <span>Capgemini Learning Framework</span>
-        <span>Certification tracking · Stored in this browser</span>
+        <span>Shared aggregate counts · Individual records stored in this browser</span>
       </footer>
     </div>
   )

@@ -191,6 +191,15 @@ h1 {
   text-transform: uppercase;
 }
 
+.shared-count-status {
+  max-width: 420px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: right;
+}
+
 .storage-tools {
   display: flex;
   flex-direction: column;
@@ -219,6 +228,7 @@ h1 {
 }
 
 .backup-button:hover { background: #eff8fc; border-color: var(--capgemini-blue); }
+.shared-count-edit-link, .shared-count-edit-button { text-decoration: none; }
 .backup-file-input { display: none; }
 .backup-status { color: #246746; font-size: 10px; text-align: right; }
 
@@ -515,6 +525,7 @@ h1 {
   .learning-total-label { max-width: 125px; margin-top: 0; text-align: right; line-height: 1.4; }
   .learning-section-heading { align-items: flex-start; flex-direction: column; gap: 8px; }
   .local-data-note { text-align: left; }
+  .shared-count-status { text-align: left; }
   .storage-tools { align-items: flex-start; }
   .backup-actions { width: 100%; }
   .backup-button { flex: 1; padding: 0 7px; }
