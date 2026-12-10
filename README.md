@@ -25,6 +25,7 @@ npm run preview
 ## Certification tracking
 
 - After shared counts are published, authorized GitHub editors update the aggregate counts in the [public data repository](https://github.com/ricksahacapgemini/capgemini-learning-framework-data); the dashboard refreshes the shared values every 30 seconds and when a visitor returns to the page. Viewing does not require GitHub sign-in.
+- Users who need edit access can enter their GitHub username under **Request edit access**. The button opens a prefilled email to Rick; the requester must review and send it, and access is granted manually after approval.
 - The data repository is public. Publish only aggregate counts approved for internet-wide visibility. Do not add employee names, IDs, certification names, or other personal or confidential information.
 - Optionally record individual certifications by person, certification name, and level.
 - Review all six level counts and the category total on each dashboard card.

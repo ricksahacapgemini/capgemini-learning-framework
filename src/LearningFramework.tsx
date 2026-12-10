@@ -336,6 +336,8 @@ function LearningFramework() {
   const [level, setLevel] = useState<Level>('Level 0')
   const [entryMode, setEntryMode] = useState<'count' | 'record'>('count')
   const [countInput, setCountInput] = useState('')
+  const [accessRequestGithubUsername, setAccessRequestGithubUsername] = useState('')
+  const [accessRequestNotice, setAccessRequestNotice] = useState('')
   const [notice, setNotice] = useState('')
   const [storageError, setStorageError] = useState(initialStorage.error)
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All'>('All')
@@ -589,6 +591,29 @@ function LearningFramework() {
     setNotice(`${category}, ${level} count updated to ${latestCount.toLocaleString()}.`)
   }
 
+  const requestEditAccess = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const username = accessRequestGithubUsername.trim()
+    if (username.length > 39 || !/^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/.test(username)) {
+      setAccessRequestNotice('Enter a valid GitHub username using letters, numbers, and single hyphens.')
+      return
+    }
+
+    const subject = 'Request access to edit shared certification counts'
+    const body = [
+      'Hello Rick,',
+      '',
+      'Please grant me write access to the Capgemini Learning Framework shared counts repository.',
+      `GitHub username: ${username}`,
+      '',
+      'I will update approved aggregate certification counts only.',
+      '',
+      'Thank you.',
+    ].join('\n')
+    window.location.href = `mailto:rick.saha@capgemini.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    setAccessRequestNotice('Review the email draft and press Send. Access is granted only after Rick approves it.')
+  }
+
   const addCertification = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const employeeName = employee.trim()
@@ -705,6 +730,26 @@ function LearningFramework() {
                   <a className="add-certification-button shared-count-edit-button" href={sharedCountsEditorUrl} target="_blank" rel="noreferrer">
                     Edit shared counts in GitHub <span>↗</span>
                   </a>
+                  <form className="certification-form access-request-form" onSubmit={requestEditAccess}>
+                    <p className="count-entry-description">Need edit access? Enter your GitHub username to open a prefilled email request. Review it and press Send; access is granted manually after approval.</p>
+                    <label htmlFor="access-request-github-username">GitHub username</label>
+                    <input
+                      id="access-request-github-username"
+                      value={accessRequestGithubUsername}
+                      onChange={(event) => {
+                        setAccessRequestGithubUsername(event.target.value)
+                        setAccessRequestNotice('')
+                      }}
+                      placeholder="e.g. octocat"
+                      maxLength={39}
+                      pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*"
+                      title="Use letters, numbers, and single hyphens only."
+                      autoComplete="username"
+                      required
+                    />
+                    <button className="add-certification-button" type="submit">Request edit access <span>✉</span></button>
+                    {accessRequestNotice && <p className="form-notice" role="status">{accessRequestNotice}</p>}
+                  </form>
                 </div>
               ) : (
                 <form className="certification-form" onSubmit={setLevelCount}>
