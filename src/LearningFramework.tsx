@@ -82,6 +82,12 @@ function isLevel(value: unknown): value is Level {
   return typeof value === 'string' && levels.some((level) => level === value)
 }
 
+function getCategoryLabel(category: Category) {
+  if (category === 'BA') return 'Business Analysis'
+  if (category === 'EM') return 'Engagement Management'
+  return category
+}
+
 function parseCertification(value: unknown): Certification | undefined {
   if (!value || typeof value !== 'object') return undefined
   const record = value as Record<string, unknown>
@@ -345,6 +351,7 @@ function LearningFramework() {
   const [sharedCountsUpdatedAt, setSharedCountsUpdatedAt] = useState<string | null>(null)
   const [sharedCountsLoadState, setSharedCountsLoadState] = useState<SharedCountsLoadState>('loading')
   const [sharedCountsLoadError, setSharedCountsLoadError] = useState('')
+  const [reportNotice, setReportNotice] = useState('')
   const spreadsheetFileInput = useRef<HTMLInputElement>(null)
   const [spreadsheetFileName, setSpreadsheetFileName] = useState('')
   const [spreadsheetSheets, setSpreadsheetSheets] = useState<SpreadsheetWorksheet[]>([])
@@ -464,6 +471,118 @@ function LearningFramework() {
         : sharedCounts
           ? `Could not refresh shared counts; showing the last published values${sharedCountsUpdatedAt ? ` from ${new Date(sharedCountsUpdatedAt).toLocaleString()}` : ''}.`
           : `Shared counts are unavailable; showing this browser’s local data. ${sharedCountsLoadError}`
+
+  const generateReport = async () => {
+    if (!sharedCounts || sharedCountsLoadState === 'loading' || sharedCountsLoadState === 'unpublished') {
+      setReportNotice('Shared counts are not ready yet. Try again once they have loaded.')
+      return
+    }
+
+    setReportNotice('Generating Word report…')
+    try {
+      const {
+        Document,
+        HeadingLevel,
+        PageOrientation,
+        Packer,
+        Paragraph,
+        Table,
+        TableCell,
+        TableRow,
+        TextRun,
+        WidthType,
+      } = await import('docx')
+      const generatedAt = new Date()
+      const levelTotals = levels.map((currentLevel) => (
+        counts.reduce((sum, item) => (
+          sum + (item.levelCounts.find((entry) => entry.level === currentLevel)?.count ?? 0)
+        ), 0)
+      ))
+      const makeCell = (text: string, bold = false) => new TableCell({
+        children: [new Paragraph({ children: [new TextRun({ text, bold })] })],
+      })
+      const tableRows = [
+        new TableRow({
+          tableHeader: true,
+          children: ['Learning area', ...levels, 'Total'].map((label) => makeCell(label, true)),
+        }),
+        ...counts.map(({ category: item, count, levelCounts }) => new TableRow({
+          children: [
+            makeCell(getCategoryLabel(item)),
+            ...levelCounts.map(({ count: levelCount }) => makeCell(levelCount.toLocaleString())),
+            makeCell(count.toLocaleString(), true),
+          ],
+        })),
+        new TableRow({
+          children: [
+            makeCell('Overall total', true),
+            ...levelTotals.map((count) => makeCell(count.toLocaleString(), true)),
+            makeCell(totalCount.toLocaleString(), true),
+          ],
+        }),
+      ]
+      const document = new Document({
+        sections: [{
+          properties: {
+            page: {
+              size: { orientation: PageOrientation.LANDSCAPE },
+            },
+          },
+          children: [
+            new Paragraph({ text: 'Capgemini Learning Framework', heading: HeadingLevel.TITLE }),
+            new Paragraph({ text: 'Certification Count Summary', heading: HeadingLevel.HEADING_1 }),
+            new Paragraph({
+              children: [
+                new TextRun({ text: 'Report generated: ', bold: true }),
+                new TextRun(generatedAt.toLocaleString()),
+              ],
+            }),
+            new Paragraph({
+              children: [
+                new TextRun({ text: 'Counts last updated: ', bold: true }),
+                new TextRun(sharedCountsUpdatedAt ? new Date(sharedCountsUpdatedAt).toLocaleString() : 'Not available'),
+              ],
+            }),
+            new Paragraph({ text: 'Summary', heading: HeadingLevel.HEADING_2 }),
+            new Paragraph(`The dashboard currently shows ${totalCount.toLocaleString()} certifications across ${counts.length} learning areas.`),
+            new Paragraph({
+              children: [
+                new TextRun({ text: 'Counts by level: ', bold: true }),
+                new TextRun(levels.map((currentLevel, index) => (
+                  `${currentLevel}: ${(levelTotals[index] ?? 0).toLocaleString()}`
+                )).join(' · ')),
+              ],
+            }),
+            new Paragraph({ text: 'Detailed counts by learning area', heading: HeadingLevel.HEADING_2 }),
+            new Table({
+              rows: tableRows,
+              width: { size: 100, type: WidthType.PERCENTAGE },
+            }),
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: 'This report contains aggregate counts only. Individual records and personal data are excluded.',
+                  italics: true,
+                }),
+              ],
+            }),
+          ],
+        }],
+      })
+      const blob = await Packer.toBlob(document)
+      const downloadUrl = URL.createObjectURL(blob)
+      const downloadLink = window.document.createElement('a')
+      downloadLink.href = downloadUrl
+      downloadLink.download = `Learning-Framework-Report-${generatedAt.toISOString().slice(0, 10)}.docx`
+      downloadLink.click()
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000)
+      setReportNotice('Word report generated and downloaded.')
+    } catch (error) {
+      setReportNotice(error instanceof Error
+        ? `Report could not be generated: ${error.message}`
+        : 'Report could not be generated.')
+    }
+  }
 
   const loadSpreadsheet = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget
@@ -668,9 +787,20 @@ function LearningFramework() {
           <h1>Learning framework</h1>
           <p className="hero-description">Track certification counts by learning area and by Level 0 through Level 5 across Architect, Business Analysis, Industry, Cloud, AI, Claude, Ocean, Agile, and Engagement Management.</p>
         </div>
-        <div className="learning-total" aria-live="polite">
-          <span className="learning-total-number">{totalCount.toLocaleString()}</span>
-          <span className="learning-total-label">Level 0–5 total</span>
+        <div className="learning-hero-aside">
+          <button
+            className="generate-report-button"
+            type="button"
+            onClick={() => { void generateReport() }}
+            disabled={!sharedCounts || sharedCountsLoadState === 'loading' || sharedCountsLoadState === 'unpublished'}
+          >
+            Generate Report
+          </button>
+          <span className="report-notice" role="status" aria-live="polite">{reportNotice}</span>
+          <div className="learning-total" aria-live="polite">
+            <span className="learning-total-number">{totalCount.toLocaleString()}</span>
+            <span className="learning-total-label">Level 0–5 total</span>
+          </div>
         </div>
       </section>
 
@@ -697,7 +827,7 @@ function LearningFramework() {
               aria-pressed={selectedCategory === item}
             >
               <span className="category-card-top">
-                <span>{item === 'BA' ? 'Business Analysis' : item === 'EM' ? 'Engagement Management' : item}</span>
+                <span>{getCategoryLabel(item)}</span>
                 <span className="category-arrow">↗</span>
               </span>
               <span className="category-total"><strong>{count.toLocaleString()}</strong><span>Level 0–5 total</span></span>
