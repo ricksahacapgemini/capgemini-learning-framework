@@ -43,7 +43,7 @@ type SpreadsheetColumnMap = {
 }
 
 const storageKey = 'linguaflow-learning-certifications'
-const sharedCountsUrl = 'https://raw.githubusercontent.com/ricksahacapgemini/capgemini-learning-framework-data/refs/heads/main/counts.json'
+const sharedCountsUrl = 'https://api.github.com/repos/ricksahacapgemini/capgemini-learning-framework-data/contents/counts.json?ref=main'
 const sharedCountsEditorUrl = 'https://github.com/ricksahacapgemini/capgemini-learning-framework-data/edit/main/counts.json'
 const emptySpreadsheetColumnMap: SpreadsheetColumnMap = {
   employee: '',
@@ -396,7 +396,10 @@ function LearningFramework() {
       if (requestInProgress) return
       requestInProgress = true
       try {
-        const response = await fetch(`${sharedCountsUrl}?refresh=${Date.now()}`, { cache: 'no-store' })
+        const response = await fetch(sharedCountsUrl, {
+          cache: 'no-store',
+          headers: { Accept: 'application/vnd.github.raw+json' },
+        })
         if (!response.ok) throw new Error(`Shared counts could not be loaded (HTTP ${response.status}).`)
         const document = parseSharedCountsDocument(await response.json())
         if (!document) throw new Error('The shared counts file has an invalid format.')
@@ -421,7 +424,7 @@ function LearningFramework() {
 
     const handleFocus = () => { void refreshSharedCounts() }
     void refreshSharedCounts()
-    const intervalId = window.setInterval(() => { void refreshSharedCounts() }, 30_000)
+    const intervalId = window.setInterval(() => { void refreshSharedCounts() }, 60_000)
     window.addEventListener('focus', handleFocus)
     return () => {
       active = false

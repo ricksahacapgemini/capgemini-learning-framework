@@ -4,7 +4,7 @@ A responsive dashboard for tracking Level 0 through Level 5 certification counts
 
 ## Live framework
 
-Open the [Capgemini Learning Framework](https://ricksahacapgemini.github.io/capgemini-learning-framework/) from anywhere. Once approved aggregate counts are published to the public data repository, the dashboard reads the same counts for every visitor. Until then, it shows shared zero placeholders.
+Open the [Capgemini Learning Framework](https://ricksahacapgemini.github.io/capgemini-learning-framework/) from anywhere. The dashboard reads the shared aggregate counts for every visitor.
 
 ## Run locally
 
@@ -24,7 +24,7 @@ npm run preview
 
 ## Certification tracking
 
-- After shared counts are published, authorized GitHub editors update the aggregate counts in the [public data repository](https://github.com/ricksahacapgemini/capgemini-learning-framework-data); the dashboard refreshes the shared values every 30 seconds and when a visitor returns to the page. Viewing does not require GitHub sign-in.
+- Authorized GitHub editors update the aggregate counts in the [public data repository](https://github.com/ricksahacapgemini/capgemini-learning-framework-data); the dashboard refreshes the shared values every 60 seconds and when a visitor returns to the page. GitHub's public API cache may delay newly committed counts by up to about one minute. Viewing does not require GitHub sign-in.
 - Users who need edit access can enter their GitHub username under **Request edit access**. The button opens a prefilled email to Rick; the requester must review and send it, and access is granted manually after approval.
 - The data repository is public. Publish only aggregate counts approved for internet-wide visibility. Do not add employee names, IDs, certification names, or other personal or confidential information.
 - Optionally record individual certifications by person, certification name, and level.
